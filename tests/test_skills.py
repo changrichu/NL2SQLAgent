@@ -1,8 +1,6 @@
 """Tests for the industry skill registry."""
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from askdata.skills.registry import SkillRegistry

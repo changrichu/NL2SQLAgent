@@ -1,5 +1,11 @@
-"""CLI: list all available AskData skills."""
+"""CLI: list all available NL2SQLAgent skills."""
+import os
 import sys
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (_ROOT, os.path.join(_ROOT, "src")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 # Force UTF-8 stdout so emoji render on Windows CMD / PowerShell.
 try:

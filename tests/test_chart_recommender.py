@@ -1,5 +1,5 @@
 """Tests for the chart recommender heuristic."""
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 
 from askdata.tools.chart_recommender import recommend_chart

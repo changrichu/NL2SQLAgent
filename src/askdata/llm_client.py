@@ -3,7 +3,7 @@
 All providers expose an OpenAI-compatible Chat Completions endpoint, so we
 funnel every call through the official `openai` SDK.
 """
-from typing import List, Dict, Optional
+from typing import Dict, List, Optional
 
 from openai import OpenAI
 

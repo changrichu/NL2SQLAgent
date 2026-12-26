@@ -13,8 +13,9 @@ import streamlit as st
 PROJECT_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+for _p in (PROJECT_ROOT, os.path.join(PROJECT_ROOT, "src")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from askdata.agent.nl2sql_agent import NL2SQLAgent  # noqa: E402
 from askdata.llm_client import LLMClient  # noqa: E402

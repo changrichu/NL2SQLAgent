@@ -1,41 +1,19 @@
-# Core
+# Runtime dependencies for API + Postgres + UI.
+# Preferred install (src layout):  pip install -e ".[api,postgres,ui]"
+# This file is kept for `pip install -r requirements.txt` workflows;
+# it does NOT install the askdata package itself — run from the repo
+# root with PYTHONPATH=src, or use the editable install above.
 openai>=1.30.0
 pydantic>=2.6.0
 pydantic-settings>=2.2.0
 loguru>=0.7.0
 python-dotenv>=1.0.0
-
-# LangChain (NL2SQL orchestration)
-langchain>=0.2.0
-langchain-community>=0.2.0
-langchain-openai>=0.1.0
-
-# Database connectors
+pyyaml>=6.0.1
+numpy>=1.26.0
+jieba>=0.42.1
 psycopg2-binary>=2.9.9
-pymysql>=1.1.0
-clickhouse-connect>=0.7.0
-openpyxl>=3.1.0
-pandas>=2.2.0
-
-# Web UI
-streamlit>=1.35.0
-plotly>=5.20.0
-
-# API server
 fastapi>=0.111.0
 uvicorn[standard]>=0.30.0
-
-# Utilities
-pyyaml>=6.0.1
-requests>=2.31.0
-sqlparse>=0.5.0
-numpy>=1.26.0
-
-# Embedding + 中文分词 (Schema 检索)
-sentence-transformers>=2.7.0
-jieba>=0.42.1
-
-# Dev / test
-pytest>=8.2.0
-pytest-asyncio>=0.23.0
-ruff>=0.4.0
+streamlit>=1.35.0
+plotly>=5.20.0
+pandas>=2.2.0

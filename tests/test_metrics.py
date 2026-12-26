@@ -43,3 +43,10 @@ def test_search_by_description(metrics_yaml):
 def test_get_sql_template(metrics_yaml):
     reg = MetricsRegistry(config_path=metrics_yaml)
     assert "SELECT 1" in reg.get_sql_template("复购率")
+
+
+def test_search_metric_name_inside_long_question(metrics_yaml):
+    # Regression: v0.1 checked question ⊆ description (backwards).
+    reg = MetricsRegistry(config_path=metrics_yaml)
+    hits = reg.search("Q3 华东区大客户复购率多少?")
+    assert [h["name"] for h in hits] == ["复购率"]

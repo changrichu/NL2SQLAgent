@@ -6,8 +6,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-import pytest
-
 from askdata.agent.nl2sql_agent import NL2SQLAgent, _normalize_results
 from askdata.connectors.base import BaseConnector
 from askdata.llm_client import LLMClient
@@ -86,7 +84,6 @@ def test_run_succeeds_on_first_attempt():
 
     # 调用一个简化版 helper,绕过 schema_index
     sql = agent._strip_sql(llm.chat(""))
-    sql_with_limit = sql  # safety 已在 connector 内,这里不测
     # 直接验证 _execute_with_retry 的成功路径
     final_sql, results, error = agent._execute_with_retry(
         query="?", schema=schema, initial_sql=sql,

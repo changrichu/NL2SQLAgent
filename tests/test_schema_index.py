@@ -6,8 +6,6 @@ import numpy as np
 from askdata.connectors.base import BaseConnector
 from askdata.metadata.schema_index import (
     GENERIC_COLUMN_BLACKLIST,
-    RATE_QUERY_KEYWORDS,
-    TIME_QUERY_KEYWORDS,
     SchemaIndex,
 )
 

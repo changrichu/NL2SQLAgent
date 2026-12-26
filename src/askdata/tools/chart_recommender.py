@@ -18,7 +18,6 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List
 
-
 # 时间字符串格式(常见于 SQL 结果中的 ISO date / 'YYYY-MM' / 'YYYY-MM-DD HH:MM:SS')
 TIME_STRING_PATTERNS = (
     re.compile(r"^\d{4}-\d{1,2}$"),                       # 2026-01

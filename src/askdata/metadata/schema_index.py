@@ -20,7 +20,7 @@ import numpy as np
 
 from ..connectors.base import BaseConnector
 from .field_descriptions import FieldDescriptionGenerator
-
+from .tokenize import tokenize
 
 # ---------- 元数据过滤规则 ----------
 # 太过通用、单独召回没意义的字段(在所有查询里都会出现噪音)
@@ -59,6 +59,26 @@ TIME_QUERY_KEYWORDS: Set[str] = {
     "Q1", "Q2", "Q3", "Q4",
     "今天", "昨天", "最近", "上月", "上个月", "本周", "上周", "本季度", "上季度", "本年", "去年",
     "月", "年", "日", "天", "周", "季度",
+}
+
+
+# 内置中英对照提示:无字段注释、无 embedding 时,中文问题也能靠这些词
+# 召回英文表/字段。key 是表名/字段名里的英文词根。
+COLUMN_HINTS_ZH: Dict[str, str] = {
+    "order": "订单 复购率 GMV 成交额 客单价 退款率", "orders": "订单 复购率 GMV 成交额 客单价 退款率", "user": "用户 客户", "users": "用户 客户",
+    "amount": "金额 销售额", "price": "价格 单价", "cost": "成本",
+    "quantity": "数量 件数", "qty": "数量", "product": "商品 产品",
+    "products": "商品 产品", "category": "分类 类目", "region": "地区 区域 华东 华南 华北",
+    "channel": "渠道 来源", "status": "状态", "email": "邮箱 邮件",
+    "name": "名称 名字", "created": "创建 时间 日期", "paid": "支付 付款",
+    "payment": "支付 付款", "refund": "退款 退货", "login": "登录 活跃",
+    "page": "页面 浏览 访问", "view": "浏览 访问", "cart": "购物车",
+    "item": "明细 商品", "items": "明细 商品", "total": "总计 合计 总额",
+    "rate": "率 比例", "count": "数量 次数", "date": "日期 时间",
+    "time": "时间 日期", "at": "时间", "score": "分数 评分",
+    "course": "课程", "student": "学生 学员", "teacher": "老师 教师",
+    "subscription": "订阅 付费", "plan": "套餐 计划", "revenue": "收入 营收",
+    "gmv": "成交额 交易额", "discount": "折扣 优惠", "coupon": "优惠券",
 }
 
 
@@ -125,7 +145,15 @@ class SchemaIndex:
         )
         if desc:
             base += f",含义:{desc}"
+        hints = self._hints_for(row)
+        if hints:
+            base += f",相关词:{hints}"
         return base
+
+    @staticmethod
+    def _hints_for(row: Dict[str, Any]) -> str:
+        words = f"{row['table_name']}_{row['column_name']}".lower().split("_")
+        return " ".join(COLUMN_HINTS_ZH[w] for w in words if w in COLUMN_HINTS_ZH)
 
     # ==================== 查询阶段 ====================
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
@@ -164,20 +192,42 @@ class SchemaIndex:
             key = f"{row['table_name']}.{row['column_name']}"
             text = (
                 f"{row['table_name']} {row['column_name']} "
-                f"{row['data_type']} {self._descriptions.get(key, '')}"
+                f"{row['data_type']} {self._descriptions.get(key, '')} "
+                f"{self._hints_for(row)}"
             )
             s = self._keyword_score(query, text)
             if s > 0:
                 scored.append((s, row))
         scored.sort(key=lambda x: x[0], reverse=True)
-        return [r for _, r in scored[:top_k]]
+        # Diversify: at most 2 columns per table in the first pass, so a
+        # join question isn't crowded out by one table's many columns.
+        picked: List[Dict[str, Any]] = []
+        per_table: Dict[str, int] = {}
+        for _, row in scored:
+            if per_table.get(row["table_name"], 0) >= 2:
+                continue
+            picked.append(row)
+            per_table[row["table_name"]] = per_table.get(row["table_name"], 0) + 1
+            if len(picked) >= top_k:
+                return picked
+        for _, row in scored:
+            if row not in picked:
+                picked.append(row)
+            if len(picked) >= top_k:
+                break
+        return picked[:top_k]
 
     @staticmethod
     def _keyword_score(query: str, text: str) -> int:
-        score = 0
+        """Token-overlap score; Chinese queries are segmented (jieba/bigram)
+        instead of split on whitespace, which previously scored ~0."""
         text_lower = text.lower()
-        for token in query.lower().split():
-            if token and token in text_lower:
+        text_tokens = set(tokenize(text))
+        score = 0
+        for token in tokenize(query):
+            if token in text_tokens:
+                score += 2
+            elif len(token) >= 2 and token in text_lower:
                 score += 1
         return score
 

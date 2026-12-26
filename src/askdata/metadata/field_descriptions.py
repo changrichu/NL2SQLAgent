@@ -17,7 +17,6 @@ import yaml
 
 from ..llm_client import LLMClient
 
-
 GENERATE_DESCRIPTION_PROMPT = """你是数据库文档助手。请根据数据库表的字段名和数据类型,
 用一句中文(10-25 字)描述这个字段的业务含义。
 
@@ -118,7 +117,7 @@ class FieldDescriptionGenerator:
                 if not desc:
                     raise ValueError("empty description")
                 self._cache[key] = desc
-            except Exception as exc:  # pragma: no cover - LLM 调用失败兜底
+            except Exception:  # pragma: no cover - LLM 调用失败兜底
                 # 兜底:不阻塞主流程,留个能用的占位描述
                 self._cache[key] = f"{row['column_name']}({row['data_type']})"
 

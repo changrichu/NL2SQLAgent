@@ -59,3 +59,48 @@ def test_add_limit_keeps_existing():
 def test_empty_sql_blocked():
     assert not SQLSafety.is_safe("")
     assert not SQLSafety.is_safe("   ")
+
+
+def test_select_into_blocked():
+    assert not SQLSafety.is_safe("SELECT * INTO backup FROM users")
+
+
+def test_pg_sleep_blocked():
+    assert not SQLSafety.is_safe("SELECT pg_sleep(60)")
+
+
+def test_system_schema_blocked():
+    assert not SQLSafety.is_safe("SELECT * FROM information_schema.tables")
+    assert not SQLSafety.is_safe("SELECT * FROM pg_catalog.pg_tables")
+    # connector schema introspection may opt out explicitly
+    assert SQLSafety.is_safe(
+        "SELECT table_name FROM information_schema.columns",
+        allow_system_schema=True,
+    )
+
+
+def test_for_update_blocked():
+    assert not SQLSafety.is_safe("SELECT * FROM users FOR UPDATE")
+
+
+def test_keyword_in_string_literal_ok():
+    assert SQLSafety.is_safe("SELECT * FROM logs WHERE msg = 'DELETE failed'")
+
+
+def test_add_limit_trailing_semicolon_newline():
+    # Regression: Postgres schema query ended with ";\n" and produced
+    # "...;\nLIMIT 10000" syntax errors.
+    sql = "SELECT table_name FROM information_schema.columns;\n"
+    out = SQLSafety.add_limit(sql, max_rows=100)
+    assert out.endswith("LIMIT 100")
+    assert ";" not in out
+
+
+def test_add_limit_caps_oversized():
+    out = SQLSafety.add_limit("SELECT * FROM users LIMIT 999999999", max_rows=100)
+    assert out.endswith("LIMIT 100")
+
+
+def test_add_limit_caps_limit_all():
+    out = SQLSafety.add_limit("SELECT * FROM users LIMIT ALL", max_rows=100)
+    assert out.endswith("LIMIT 100")
