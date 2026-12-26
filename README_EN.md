@@ -9,9 +9,10 @@
 ## ✨ Features
 
 - 🔌 **Pluggable LLMs**: OpenAI / DeepSeek / Qwen / **Doubao** / Zhipu GLM, swap with 1 line
-- 🧠 **Schema retrieval**: BGE-M3 Embedding + metadata filter, Top-5 recall 86%
+- 🧠 **Schema retrieval**: Chinese tokenization (jieba) + metadata filter out of the box; BGE-M3 embeddings are an optional extra (`.[embeddings]`). schema_recall@5 = 97.5% on the eval golden set (offline pipeline mode)
 - 🔐 **SQL safety sandbox**: keyword whitelist + dangerous-pattern block + auto LIMIT
-- 🔄 **ReAct self-correction**: LLM rewrites SQL on failure, exec success 72% → 94%
+- 🔄 **ReAct self-correction**: LLM rewrites failed SQL; effectiveness is measured with the eval golden set (`make eval`), not claimed
+- 📋 **Audit log**: every query appended as JSONL; queryable via `GET /audit`
 - 📊 **Auto chart + insight**: bar/line/pie/scatter picked automatically + 1-2 sentence insight
 - 📦 **3 industry templates**: e-commerce (18) / SaaS (19) / education (15) = 52 metrics ready to use
 

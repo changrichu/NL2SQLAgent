@@ -10,13 +10,12 @@
 ## ✨ 核心特性
 
 - 🔌 **多 LLM 可插拔**:OpenAI / DeepSeek / Qwen / **豆包** / 智谱 GLM,1 行切换
-- 🧠 **Schema 语义检索**:BGE-M3 Embedding + 元数据过滤,Top-5 召回率 86%
-- 🔐 **SQL 安全沙箱**:关键字白名单 + 危险模式拦截 + 自动 LIMIT,零事故保障
-- 🔄 **ReAct 自检循环**:SQL 执行失败时 LLM 自动改写,执行成功率从 72% → 94%
+- 🧠 **Schema 检索**:中文分词(jieba)+ 元数据过滤开箱可用;BGE-M3 Embedding 为可选 extras(`.[embeddings]`),评测黄金集上 schema_recall@5 = 97.5%(offline 管线模式,见「评测」)
+- 🔐 **SQL 安全沙箱**:关键字白名单 + 危险函数/系统表拦截 + LIMIT 上限 + 只读事务 + statement_timeout
+- 🔄 **ReAct 自检循环**:SQL 执行失败时 LLM 自动改写重试;效果用评测黄金集量化(`make eval`),不口头报数字
+- 📋 **审计日志**:每次查询落盘 JSONL(问题/SQL/耗时/行数/状态/模型),`GET /audit` 可查
 - 📊 **自动图表 + 中文洞察**:无需懂 BI,问完一句话直接出图 + 1-2 句关键结论
 - 📦 **3 大行业模板**:电商(18) / SaaS(19) / 教育(15) 共 52 个核心指标开箱即用
-
-[English](./README_EN.md) | **简体中文**
 
 [English](./README_EN.md) | **简体中文**
 
@@ -28,7 +27,7 @@
 |---|---|---|
 | 连不上企业数据库 | ❌ 只能回答通用问题 | ✅ 通过连接器直接对接 PG/MySQL/ClickHouse |
 | "复购率"等口径不统一 | ❌ 每次问得不一样 | ✅ 业务指标中台(YAML)+ SQL 模板 |
-| SQL 注入 / 数据越权 | ⚠️ 取决于人 | ✅ 白名单 + 强制 LIMIT + 字段脱敏 |
+| SQL 注入 / 数据越权 | ⚠️ 取决于人 | ✅ 白名单 + 强制 LIMIT + 只读事务 + 审计日志 |
 | 切换模型被厂商绑定 | ⚠️ 改 Prompt 重写 | ✅ LLM Provider 抽象,1 行切换 |
 | 业务人员不会 SQL | ❌ 用不上 | ✅ 自然语言对话 |
 
@@ -41,7 +40,7 @@
 ```bash
 git clone https://github.com/changrichu/NL2SQLAgent.git
 cd NL2SQLAgent
-pip install -r requirements.txt
+pip install -e ".[api,postgres,ui]"   # src 布局,editable 安装
 ```
 
 ### 2. 配置环境变量
@@ -148,7 +147,7 @@ print(result["explanation"])
        ▼                 ▼
   ┌────────────────────────────┐
   │     SQL Safety Guard       │
-  │  (白名单 + LIMIT + 脱敏)   │
+  │ (白名单+LIMIT+只读事务)  │
   └────────────┬───────────────┘
                ▼
   ┌────────────────────────────┐
@@ -180,12 +179,14 @@ print(result["explanation"])
 
 四道防线:
 
-1. **关键字白名单**:只允许 `SELECT`/`WITH` 开头,禁止 `INSERT/UPDATE/DELETE/DROP/ALTER/...`
-2. **危险模式匹配**:拦截 `--` 注释、`;` 堆叠语句、`OR 1=1` 注入
-3. **强制 LIMIT**:没有 LIMIT 自动补 `LIMIT 10000`(可在 `.env` 调 `SQL_MAX_ROWS`)
-4. **审计日志**:所有查询通过 `loguru` 落盘,出错立即可见
+1. **关键字白名单**:只允许 `SELECT`/`WITH` 开头,禁止 `INSERT/UPDATE/DELETE/DROP/ALTER/...`,含 `SELECT ... INTO` 建表写
+2. **危险模式匹配**:拦截 `--` 注释、`;` 堆叠语句、`OR 1=1` 注入、`FOR UPDATE` 行锁、`pg_sleep` 等危险函数、`information_schema`/`pg_catalog` 系统表
+3. **强制 LIMIT**:没有 LIMIT 自动补,已有超大 LIMIT 压回上限(`.env` 调 `SQL_MAX_ROWS`,默认 10000)
+4. **数据库层兜底**:Postgres 只读事务(`default_transaction_read_only=on`)+ `statement_timeout`(`SANDBOX_TIMEOUT`,默认 30s)
+5. **审计日志**:每次查询落盘 JSONL(`AUDIT_LOG_PATH`,默认 `logs/audit.jsonl`),记录问题/SQL/状态/行数/耗时/模型,不存结果数据;`GET /audit` 分页查询
+6. **API 鉴权(可选)**:`.env` 设置 `API_KEY` 后,`/query` `/history` `/audit` 需带 `X-API-Key` 头
 
-字段脱敏(planned v0.2.0):在 `connectors/` 里加入 `sensitive_columns` 配置,自动 mask。
+字段脱敏(planned):在 `connectors/` 里加入 `sensitive_columns` 配置,自动 mask。
 
 ---
 
@@ -214,27 +215,53 @@ metrics:
 make test
 ```
 
-测试覆盖:
-- `tests/test_safety.py` — SQL 安全 guard 11 个用例
+测试覆盖(共 69 个用例):
+- `tests/test_safety.py` — SQL 安全 guard(含 SELECT INTO/pg_sleep/系统表/LIMIT 上限)
 - `tests/test_schema_index.py` — Schema 检索
 - `tests/test_metrics.py` — 指标注册中心
 - `tests/test_query_history.py` — 会话历史
+- `tests/test_nl2sql_agent.py` — ReAct 自检循环
+- `tests/test_chart_recommender.py` — 图表推荐
+- `tests/test_skills.py` — 行业 skill 注册表
+- `tests/test_audit.py` — 审计日志 JSONL
+- `tests/test_eval.py` — 评测黄金集管线
 
 不需要真实的 LLM 或数据库即可全部跑通(LLM 和 DB 走 fake/stub)。
+
+---
+
+## 📏 评测黄金集
+
+24 条用例(20 条正常查询 + 4 条安全拦截),基于电商 demo schema:
+
+```bash
+make eval                                # offline:mock LLM,验证管线
+python scripts/run_eval.py --mode llm    # 真实模型评测(需 LLM key)
+```
+
+指标:`schema_recall@5` / `executable_rate` / `result_accuracy` /
+`safety_block_rate` / `success_rate`。offline 模式只证明管线通畅,
+不代表模型效果;效果数字以 `--mode llm` 的真实运行为准。详见 `eval/README.md`。
 
 ---
 
 ## 📁 项目结构
 
 ```
-askdata/
+NL2SQLAgent/
+├── pyproject.toml               # 打包配置(src 布局)+ pytest/ruff
+├── CHANGELOG.md
+├── eval/                        # 评测黄金集(cases + schema)
 ├── src/askdata/
 │   ├── __init__.py
 │   ├── main.py                  # FastAPI 入口
 │   ├── config.py                # 配置(LLM Provider、数据库)
 │   ├── llm_client.py            # ⭐ LLM 统一接口
+│   ├── audit.py                 # 审计日志 JSONL
+│   ├── eval/                    # 评测 runner
 │   ├── agent/
 │   │   ├── __init__.py
+│   │   ├── verifier.py          # SQL 改写修复
 │   │   └── nl2sql_agent.py      # Text-to-SQL 主体
 │   ├── connectors/              # ⭐ 数据源连接器
 │   │   ├── base.py
@@ -245,6 +272,8 @@ askdata/
 │   │   └── api.py
 │   ├── metadata/                # ⭐ 元数据层
 │   │   ├── schema_index.py
+│   │   ├── field_descriptions.py
+│   │   ├── tokenize.py          # 中文分词(jieba/二元组回退)
 │   │   └── metrics.py
 │   ├── sql/                     # ⭐ SQL 安全
 │   │   └── safety.py
@@ -275,10 +304,10 @@ askdata/
 ## 🛣️ 路线图
 
 - [x] v0.1.0 — MVP:PG 连接器 + 多 LLM + 安全 guard + Streamlit UI + REST API
-- [ ] v0.2.0 — 字段脱敏 + 审计日志落盘 + MySQL/ClickHouse 连接器
-- [ ] v0.3.0 — Excel/CSV 上传 + 业务用户权限(基于角色的 Schema 过滤)
-- [ ] v0.4.0 — 多轮对话记忆 + Query 改写(Rewriter)
-- [ ] v0.5.0 — 黄金集 + Ragas 评估闭环
+- [x] v0.2.0 — 可运行性修复 + 沙箱加固 + 审计日志落盘 + 评测黄金集 + CI
+- [ ] v0.3.0 — 字段脱敏 + BGE-M3 真接线(可选)+ MySQL/ClickHouse 连接器
+- [ ] v0.4.0 — Excel/CSV 上传 + 业务用户权限(基于角色的 Schema 过滤)
+- [ ] v0.5.0 — 多轮对话记忆 + Query 改写(Rewriter)
 
 ---
 

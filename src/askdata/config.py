@@ -24,6 +24,16 @@ class Settings(BaseSettings):
     sql_max_rows: int = 10000
     sandbox_timeout: int = 30
 
+    # ---- API ----
+    # Optional shared secret; when set, /query /history /audit require
+    # header X-API-Key. Empty = no auth (local demo only).
+    api_key: str = ""
+    history_enabled: bool = True
+
+    # ---- Audit log (JSONL, one record per query) ----
+    audit_enabled: bool = True
+    audit_log_path: str = "logs/audit.jsonl"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     def get(self, key: str, default: str = "") -> str:

@@ -1,7 +1,7 @@
 """Query history — in-memory ring buffer for the current session."""
 from collections import deque
-from datetime import datetime
-from typing import Any, Deque, Dict, List
+from datetime import datetime, timezone
+from typing import Any, Deque, Dict, List, Optional
 
 
 class QueryHistory:
@@ -16,7 +16,7 @@ class QueryHistory:
     def add(self, query: str, result: Dict[str, Any], user_id: str = "anonymous") -> None:
         self._buffer.append(
             {
-                "ts": datetime.utcnow().isoformat(),
+                "ts": datetime.now(timezone.utc).isoformat(),
                 "user_id": user_id,
                 "query": query,
                 "sql": result.get("sql"),
@@ -25,8 +25,16 @@ class QueryHistory:
             }
         )
 
-    def recent(self, n: int = 10) -> List[Dict[str, Any]]:
-        return list(self._buffer)[-n:]
+    def recent(
+        self, n: int = 10, offset: int = 0, user_id: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        items = list(self._buffer)
+        if user_id:
+            items = [i for i in items if i.get("user_id") == user_id]
+        items.reverse()  # newest first when paging; plain recent() keeps order below
+        if offset == 0 and user_id is None:
+            return list(self._buffer)[-n:]
+        return items[offset : offset + n]
 
     def clear(self) -> None:
         self._buffer.clear()

@@ -16,12 +16,15 @@ Returns a dict suitable for both REST API and Streamlit UI.
 """
 from __future__ import annotations
 
+import time
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+from ..audit import AuditLogger
+from ..config import settings
 from ..connectors import CONNECTOR_REGISTRY
 from ..llm_client import LLMClient
 from ..metadata.metrics import MetricsRegistry
@@ -34,8 +37,8 @@ from ..prompts.templates import (
 )
 from ..sql.safety import SQLSafety
 from ..tools import recommend_chart
-from .verifier import SQLVerifier, _strip_sql as _verifier_strip_sql
-
+from .verifier import SQLVerifier
+from .verifier import _strip_sql as _verifier_strip_sql
 
 # 最多自检 2 次(原始 1 次 + 修复 2 次 = 3 次机会)
 DEFAULT_MAX_RETRIES = 2
@@ -50,6 +53,7 @@ class NL2SQLAgent:
         datasource: str = "postgres",
         max_retries: int = DEFAULT_MAX_RETRIES,
         skill: Optional[str] = None,
+        audit_logger: Optional[AuditLogger] = None,
     ):
         if datasource not in CONNECTOR_REGISTRY:
             raise ValueError(f"Unknown datasource: {datasource}")
@@ -69,12 +73,17 @@ class NL2SQLAgent:
             SkillRegistry().apply_to_metrics_registry(skill, self.metrics)
 
         self.verifier = SQLVerifier(llm)
+        self.audit = audit_logger or AuditLogger.from_settings()
+        self._last_attempts = 0
 
     # =========================================================
     # Public API
     # =========================================================
     def run(self, query: str, user_id: str = "anonymous") -> Dict[str, Any]:
         logger.info(f"📊 NL2SQL | datasource={self.datasource} query={query!r} user={user_id}")
+        started = time.perf_counter()
+        audit = getattr(self, "audit", None)
+        model = getattr(self.llm, "model", None)
 
         relevant_tables = self.schema_index.search(query, top_k=5)
         relevant_metrics = self.metrics.search(query)
@@ -86,10 +95,28 @@ class NL2SQLAgent:
         sql, results, error = self._execute_with_retry(
             query=query, schema=relevant_tables, initial_sql=sql
         )
+        duration_ms = (time.perf_counter() - started) * 1000
 
         if error:
+            if audit is not None:
+                blocked = "unsafe" in str(error.get("error", "")).lower()
+                audit.record(
+                    query=query, sql=error.get("sql") or sql,
+                    status="blocked" if blocked else "error",
+                    user_id=user_id, duration_ms=duration_ms, model=model,
+                    datasource=self.datasource,
+                    attempts=getattr(self, "_last_attempts", None),
+                    error=str(error.get("error", "")),
+                )
             return error
 
+        if audit is not None:
+            audit.record(
+                query=query, sql=sql, status="success", user_id=user_id,
+                row_count=len(results or []), duration_ms=duration_ms,
+                model=model, datasource=self.datasource,
+                attempts=getattr(self, "_last_attempts", None),
+            )
         # 成功 → 格式化 + 自动图表 + 中文摘要
         return self._format_response(query=query, sql=sql, results=results)
 
@@ -126,7 +153,8 @@ class NL2SQLAgent:
         sql = initial_sql
         for attempt in range(self.max_retries + 1):
             # 安全 guard
-            sql_with_limit = SQLSafety.add_limit(sql)
+            self._last_attempts = attempt + 1
+            sql_with_limit = SQLSafety.add_limit(sql, max_rows=settings.sql_max_rows)
             if not SQLSafety.is_safe(sql_with_limit):
                 logger.error(f"Unsafe SQL blocked: {sql_with_limit}")
                 return sql, None, {
