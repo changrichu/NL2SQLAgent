@@ -34,5 +34,5 @@
 ## Backlog ideas
 - DuckDB connector for local file analysis
 - Streaming responses for large result sets
-- Slack / 飞书 bot adapter
+- Slack / 飞书bot adapter
 - MCP server exposing `askdata.query` as a tool
